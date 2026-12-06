@@ -20,7 +20,7 @@ A checker sends **steady traffic from inside the cluster** while you release, an
 > - Run a 9:1 canary and measure how much traffic the new version really gets
 > - Tear down and prove it
 
-**Time:** 90-105 min | **Cost:** free on a local cluster | **You need:** Docker, `kubectl`, git, curl, Python 3 and a local Kubernetes cluster running (kind, OrbStack or Docker Desktop with Kubernetes enabled). Check with `kubectl get nodes`.
+**Time:** 75-90 min | **Cost:** free on a local cluster | **You need:** Docker, `kubectl`, git, curl, Python 3 and a local Kubernetes cluster running (kind, OrbStack or Docker Desktop with Kubernetes enabled). Check with `kubectl get nodes`.
 
 ---
 
@@ -74,6 +74,65 @@ spec:
 
 Add it, repeat the release (set `APP_VERSION` back to `1.0.0` first, then to `2.0.0`) and watch the failures drop to zero.
 
+<details>
+<summary>Stuck? Show a complete first version of <code>rolling/menu.yaml</code></summary>
+
+This is the version **before** the graceful-shutdown fix, so you can see the failures first. Use the image that `./setup.sh` printed (it is in `.image`) where it says `beanie:0.1.0`:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: menu
+  namespace: beanie-deploy
+  labels: {app: menu}
+spec:
+  replicas: 4
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels: {app: menu}
+  template:
+    metadata:
+      labels: {app: menu}
+    spec:
+      containers:
+        - name: menu
+          image: beanie:0.1.0
+          args: ["menu"]
+          env:
+            - {name: APP_VERSION, value: "1.0.0"}
+          ports:
+            - containerPort: 8001
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8001}
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /readyz, port: 8001}
+            periodSeconds: 2
+          resources:
+            requests: {cpu: 20m, memory: 48Mi}
+            limits: {memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: menu
+  namespace: beanie-deploy
+spec:
+  selector: {app: menu}
+  ports:
+    - port: 8001
+      targetPort: 8001
+```
+
+The `selector.matchLabels` must equal the pod `labels`, and the Service must select those same labels. Those two matches are the most common mistake.
+
+</details>
+
 > **Predict** The probe will show both versions during the rollout. For roughly how long? What would the numbers look like if `maxUnavailable` were `50%` and the readiness probe were missing?
 
 Then roll back: `kubectl rollout undo deployment/menu -n beanie-deploy`. Kubernetes keeps the previous ReplicaSet; the rollback is another rolling update, in reverse.
@@ -83,6 +142,19 @@ Then roll back: `kubectl rollout undo deployment/menu -n beanie-deploy`. Kuberne
 ## Part 2 - Blue/green
 
 Delete the rolling deployment (`kubectl delete -f rolling/menu.yaml`). In `bluegreen/` write three files (the README lists them): `menu-blue` (3 replicas, version 1.0.0), `menu-green` (3 replicas, version 2.0.0), and one Service `menu` whose selector is `app: menu` **and** `track: blue`.
+
+<details>
+<summary>Stuck? How to get the blue, green, stable and canary files from the rolling one</summary>
+
+All four Deployments are the rolling one with a few changes. Copy the file (with your `preStop` fix) and, for each copy:
+
+1. remove the `strategy:` block (the default rolling update is fine here) and the Service (the Service gets its own file);
+2. change `metadata.name` (`menu-blue`, `menu-green`, `menu-stable`, `menu-canary`) and `replicas`;
+3. change the labels in **all three** places (`metadata.labels`, `selector.matchLabels` and the pod template's `labels`): `{app: menu, track: blue}` for blue and `{app: menu, track: green}` for green. For the canary road both Deployments keep `{app: menu}`: each Deployment owns its pods through its ReplicaSet, so they do not fight, and the Service selects both because it only looks at `app: menu`;
+4. change `APP_VERSION`;
+5. the Service: `selector: {app: menu, track: blue}` for blue/green, `selector: {app: menu}` for the canary.
+
+</details>
 
 Both versions run in full at the same time. Only the Service decides who gets traffic. Run the probe and flip the selector with one command:
 

@@ -2,7 +2,7 @@
 
 | | |
 |-|-|
-| **Time** | 90-105 min |
+| **Time** | 75-90 min |
 | **Cost** | free on a local cluster |
 | **You need** | Docker, kubectl, git, curl, Python 3 and a local Kubernetes cluster (kind, OrbStack or Docker Desktop) running |
 
@@ -10,7 +10,7 @@
 
 1. **Fork** this repository to your own GitHub account (button at the top right).
 2. Clone **your fork** in your Ubuntu environment (WSL on Windows, your OrbStack machine on Mac).
-3. Read the lab below (the same text is in [`LAB.md`](LAB.md)) and follow the mission.
+3. Read the lab below (the same text is in [`LAB.md`](LAB.md)) and follow the mission. A word in angle brackets in a command, like `<handle>` or `<id>`, is a placeholder: replace it, brackets included, with your own value.
 4. Answer the questions in [`SUBMISSION.md`](SUBMISSION.md). Where a question asks for output, paste it in a code block. No screenshots needed.
 5. Commit and push. Open the **Actions** tab of your fork (click *I understand my workflows, go ahead and enable them* the first time). The **Lab check** shows what is still missing.
 6. When the check is green, **submit the URL of your fork** in the course platform.
@@ -22,7 +22,7 @@
 
 ## 🎬 The situation
 
-<p align="center"><img src="assets/gifs/situation.gif" width="300" alt="Traffic shifting from the old version to the new one"></p>
+<p align="center"><img src="assets/gifs/situation.gif?v=0dc08a24" width="300" alt="Traffic shifting from the old version to the new one"></p>
 
 Menu 2.0.0 is built, tested and approved. The lunch rush starts in an hour. Last time somebody ran `kubectl apply` on a new version, the old pods died before the new ones were ready, the app showed an error for forty seconds, and the owner called the CEO.
 
@@ -43,7 +43,7 @@ A checker sends **steady traffic from inside the cluster** while you release, an
 > - Run a 9:1 canary and measure how much traffic the new version really gets
 > - Tear down and prove it
 
-**Time:** 90-105 min | **Cost:** free on a local cluster | **You need:** Docker, `kubectl`, git, curl, Python 3 and a local Kubernetes cluster running (kind, OrbStack or Docker Desktop with Kubernetes enabled). Check with `kubectl get nodes`.
+**Time:** 75-90 min | **Cost:** free on a local cluster | **You need:** Docker, `kubectl`, git, curl, Python 3 and a local Kubernetes cluster running (kind, OrbStack or Docker Desktop with Kubernetes enabled). Check with `kubectl get nodes`.
 
 <p align="center"><img src="assets/divider.svg" alt="" width="100%"></p>
 
@@ -62,7 +62,7 @@ It builds the Beanie image and starts a **client pod** in the namespace `beanie-
 
 ## Part 1 - Rolling update
 
-<p align="center"><img src="assets/gifs/recon.gif" width="640" alt="Terminal recording: the lab files, the starter rolling-update manifest with its instructions, and the client pod running"></p>
+<p align="center"><img src="assets/gifs/recon.gif?v=713b9efc" width="640" alt="Terminal recording: the lab files, the starter rolling-update manifest with its instructions, and the client pod running"></p>
 
 Write `rolling/menu.yaml` (the comments specify it): a Deployment `menu` with 4 replicas, `APP_VERSION=1.0.0`, a readiness probe, and
 
@@ -99,6 +99,65 @@ spec:
 
 Add it, repeat the release (set `APP_VERSION` back to `1.0.0` first, then to `2.0.0`) and watch the failures drop to zero.
 
+<details>
+<summary>Stuck? Show a complete first version of <code>rolling/menu.yaml</code></summary>
+
+This is the version **before** the graceful-shutdown fix, so you can see the failures first. Use the image that `./setup.sh` printed (it is in `.image`) where it says `beanie:0.1.0`:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: menu
+  namespace: beanie-deploy
+  labels: {app: menu}
+spec:
+  replicas: 4
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels: {app: menu}
+  template:
+    metadata:
+      labels: {app: menu}
+    spec:
+      containers:
+        - name: menu
+          image: beanie:0.1.0
+          args: ["menu"]
+          env:
+            - {name: APP_VERSION, value: "1.0.0"}
+          ports:
+            - containerPort: 8001
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8001}
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /readyz, port: 8001}
+            periodSeconds: 2
+          resources:
+            requests: {cpu: 20m, memory: 48Mi}
+            limits: {memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: menu
+  namespace: beanie-deploy
+spec:
+  selector: {app: menu}
+  ports:
+    - port: 8001
+      targetPort: 8001
+```
+
+The `selector.matchLabels` must equal the pod `labels`, and the Service must select those same labels. Those two matches are the most common mistake.
+
+</details>
+
 > [!NOTE]
 > **Predict** The probe will show both versions during the rollout. For roughly how long? What would the numbers look like if `maxUnavailable` were `50%` and the readiness probe were missing?
 
@@ -109,6 +168,19 @@ Then roll back: `kubectl rollout undo deployment/menu -n beanie-deploy`. Kuberne
 ## Part 2 - Blue/green
 
 Delete the rolling deployment (`kubectl delete -f rolling/menu.yaml`). In `bluegreen/` write three files (the README lists them): `menu-blue` (3 replicas, version 1.0.0), `menu-green` (3 replicas, version 2.0.0), and one Service `menu` whose selector is `app: menu` **and** `track: blue`.
+
+<details>
+<summary>Stuck? How to get the blue, green, stable and canary files from the rolling one</summary>
+
+All four Deployments are the rolling one with a few changes. Copy the file (with your `preStop` fix) and, for each copy:
+
+1. remove the `strategy:` block (the default rolling update is fine here) and the Service (the Service gets its own file);
+2. change `metadata.name` (`menu-blue`, `menu-green`, `menu-stable`, `menu-canary`) and `replicas`;
+3. change the labels in **all three** places (`metadata.labels`, `selector.matchLabels` and the pod template's `labels`): `{app: menu, track: blue}` for blue and `{app: menu, track: green}` for green. For the canary road both Deployments keep `{app: menu}`: each Deployment owns its pods through its ReplicaSet, so they do not fight, and the Service selects both because it only looks at `app: menu`;
+4. change `APP_VERSION`;
+5. the Service: `selector: {app: menu, track: blue}` for blue/green, `selector: {app: menu}` for the canary.
+
+</details>
 
 Both versions run in full at the same time. Only the Service decides who gets traffic. Run the probe and flip the selector with one command:
 
@@ -140,7 +212,7 @@ Count the share of 2.0.0. It will not be exactly 10%: each request picks a pod a
 
 ## Part 4 - Prove it
 
-<p align="center"><img src="assets/gifs/verify.gif" width="640" alt="Terminal recording: verify.sh ending with ALL CHECKS PASSED 20 of 20 for rolling, blue/green and canary releases"></p>
+<p align="center"><img src="assets/gifs/verify.gif?v=69c15810" width="640" alt="Terminal recording: verify.sh ending with ALL CHECKS PASSED 20 of 20 for rolling, blue/green and canary releases"></p>
 
 ```bash
 ./verify.sh
@@ -163,7 +235,7 @@ It applies each of your three sets of manifests in turn, sends steady traffic fr
 <!-- teardown:start (generated by labs.py, do not edit) -->
 ## Tear down (mandatory)
 
-<p align="center"><img src="assets/gifs/teardown.gif" width="640" alt="Terminal recording: teardown.sh then verify-teardown.sh ending with TEARDOWN VERIFIED 3 of 3"></p>
+<p align="center"><img src="assets/gifs/teardown.gif?v=a5a2ddf4" width="640" alt="Terminal recording: teardown.sh then verify-teardown.sh ending with TEARDOWN VERIFIED 3 of 3"></p>
 
 Resources left behind cost money, keep doors open and pollute the next lab. Removing what you created is part of the job, so it is part of the submission: **you must prove it is gone**.
 

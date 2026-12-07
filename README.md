@@ -56,6 +56,8 @@ Fork this repository, clone your fork and run:
 kubectl get pods -n beanie-deploy
 ```
 
+Run it **without** `sudo`.
+
 It builds the Beanie image and starts a **client pod** in the namespace `beanie-deploy`. Everything you do happens there. One trick makes the whole lab possible: Beanie reports its version at `/healthz`, taken from the environment variable `APP_VERSION`. Same image, different `APP_VERSION`, and you can tell "version 1" from "version 2" in every response. Read `common/probe.py`: it sends requests from inside the cluster at a steady rate and counts the versions it sees and the failures.
 
 <p align="center"><img src="assets/divider.svg" alt="" width="100%"></p>

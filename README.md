@@ -6,6 +6,9 @@
 | **Cost** | free on a local cluster |
 | **You need** | Docker, kubectl, git, curl, Python 3 and a local Kubernetes cluster (kind, OrbStack or Docker Desktop) running |
 
+> [!TIP]
+> **Read this the day before:** [`before.pdf`](before.pdf) is one page with the problem, the steps, the key ideas and the traps of this lab. It takes five minutes.
+
 ## How this lab works
 
 1. **Fork** this repository to your own GitHub account (button at the top right).
@@ -22,7 +25,7 @@
 
 ## 🎬 The situation
 
-<p align="center"><img src="assets/gifs/situation.gif?v=0dc08a24" width="300" alt="Traffic shifting from the old version to the new one"></p>
+<p align="center"><img src="assets/gifs/situation.gif?v=e10c592b" width="300" alt="Traffic shifting from the old version to the new one"></p>
 
 Menu 2.0.0 is built, tested and approved. The lunch rush starts in an hour. Last time somebody ran `kubectl apply` on a new version, the old pods died before the new ones were ready, the app showed an error for forty seconds, and the owner called the CEO.
 
